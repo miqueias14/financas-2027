@@ -355,6 +355,22 @@ input.erro { border-color: var(--perigo); }
 .nuvem-status[data-tipo="erro"] { color: var(--perigo) !important; }
 .nuvem-status[data-tipo="offline"] { color: var(--reserva) !important; }
 
+/* ---------- Senha do app ---------- */
+.topo-botoes { display: flex; gap: .4rem; }
+html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, html.travado .toast { visibility: hidden; }
+.tela-trava {
+  position: fixed; inset: 0; z-index: 100; background: var(--fundo);
+  display: grid; place-items: center; padding: 1.5rem;
+}
+.tela-trava[hidden] { display: none; }
+.trava-caixa { width: 100%; max-width: 360px; display: grid; gap: .8rem; text-align: center; justify-items: center; }
+.trava-caixa > * { width: 100%; }
+.trava-caixa h1 { margin: .3rem 0 0; }
+.trava-caixa .logo-grande { width: 64px; height: 64px; font-size: 2rem; border-radius: 18px; }
+.trava-caixa input { text-align: center; font-size: 1.3rem; letter-spacing: .15em; }
+#trava-ajuda { display: grid; gap: .6rem; }
+#trava-ajuda[hidden] { display: none; }
+
 </style>
 </head>
 <body>
@@ -368,9 +384,12 @@ input.erro { border-color: var(--perigo); }
         <small id="topo-nuvem" class="nuvem-status" data-tipo="local"></small>
       </div>
     </div>
+    <div class="topo-botoes">
+    <button class="btn-icone" id="btn-travar" title="Travar o app agora" aria-label="Travar o app agora" hidden>🔒</button>
     <button class="btn-icone" id="btn-desfazer" title="Desfazer a última movimentação" aria-label="Desfazer a última movimentação">
       ↶ <span>Desfazer</span>
     </button>
+    </div>
   </header>
 
   <!-- Navegação: barra inferior no celular, lateral no computador.
@@ -550,6 +569,8 @@ input.erro { border-color: var(--perigo); }
         <button class="btn btn-primario" type="submit">Salvar ajustes</button>
       </form>
 
+      <article class="cartao form" id="cartao-senha"></article>
+
       <article class="cartao form" id="cartao-nuvem"></article>
 
       <article class="cartao form">
@@ -562,6 +583,23 @@ input.erro { border-color: var(--perigo); }
       </article>
     </section>
   </main>
+
+  <!-- Tela de bloqueio (senha do app) -->
+  <div class="tela-trava" id="tela-trava" hidden>
+    <form class="trava-caixa" id="trava-form" autocomplete="off">
+      <span class="logo logo-grande" aria-hidden="true">♠</span>
+      <h1>Finanças 2027</h1>
+      <p class="dica">Digite sua senha para abrir.</p>
+      <input type="password" id="trava-senha" autocomplete="current-password" aria-label="Senha" placeholder="Senha">
+      <p class="msg-erro" id="trava-erro"></p>
+      <button class="btn btn-primario" id="trava-entrar" type="submit">Entrar</button>
+      <button class="link" type="button" id="trava-esqueci">Esqueci a senha</button>
+      <div id="trava-ajuda" class="dica" hidden>
+        <p>Por segurança, não dá para ver a senha. Você pode apagar os dados deste aparelho e entrar de novo na nuvem (Ajustes) para recuperar tudo.</p>
+        <button class="btn btn-perigo" type="button" id="trava-apagar">Apagar dados deste aparelho</button>
+      </div>
+    </form>
+  </div>
 
   <!-- Folha (bottom sheet) onde aparecem os formulários de registro -->
   <div class="fundo" id="fundo-folha" hidden>
@@ -1317,6 +1355,13 @@ input.erro { border-color: var(--perigo); }
 
   const CHAVE_CONEXAO = 'poker-financas-nuvem';
 
+  // Projeto Supabase do Miquéias. A chave "publishable" é feita para ficar no navegador:
+  // quem protege os dados é o login (e-mail + senha) e as regras de segurança (RLS) da tabela.
+  const CONEXAO_PADRAO = {
+    url: 'https://zpikyrzejhympuefkqfp.supabase.co',
+    chave: 'sb_publishable_4cxZaZ9I7ceAkvJ4zQfn1Q_1IRgxJC8',
+  };
+
   // { url, chave, sessao: { access_token, refresh_token, expires_at, email, user_id } }
   let conexao = ler();
   let ouvinteStatus = () => {};
@@ -1326,7 +1371,10 @@ input.erro { border-color: var(--perigo); }
   let status = { tipo: 'local', texto: 'Só neste aparelho' };
 
   function ler() {
-    try { return JSON.parse(raiz.localStorage.getItem(CHAVE_CONEXAO)) || {}; } catch (e) { return {}; }
+    let c = {};
+    try { c = JSON.parse(raiz.localStorage.getItem(CHAVE_CONEXAO)) || {}; } catch (e) { /* ignora */ }
+    // Sem projeto escolhido, usa o projeto padrão: só falta entrar com e-mail e senha
+    return c.url && c.chave ? c : { ...CONEXAO_PADRAO, ...c, url: CONEXAO_PADRAO.url, chave: CONEXAO_PADRAO.chave };
   }
   function gravar() { raiz.localStorage.setItem(CHAVE_CONEXAO, JSON.stringify(conexao)); }
 
@@ -1430,8 +1478,8 @@ input.erro { border-color: var(--perigo); }
   }
 
   function desconectar() {
-    conexao = {};
     raiz.localStorage.removeItem(CHAVE_CONEXAO);
+    conexao = { ...CONEXAO_PADRAO };
     mudarStatus('local', 'Só neste aparelho');
   }
 
@@ -1504,6 +1552,141 @@ input.erro { border-color: var(--perigo); }
     configurada, logado,
     info: () => ({ url: conexao.url || '', email: conexao.sessao && conexao.sessao.email, status }),
   };
+})(window);
+
+</script>
+  <script>
+/*
+ * trava.js — Senha para abrir o app (bloqueio de tela).
+ *
+ * - A senha nunca é guardada: só um "hash" PBKDF2-SHA256 com sal aleatório (padrão da WebCrypto).
+ * - Com a senha ligada, o app abre travado e trava sozinho quando você sai dele
+ *   (troca de app, bloqueia o celular, minimiza) por mais tempo que o escolhido.
+ * - Os dados na nuvem ficam protegidos separadamente pelo login do Supabase (e-mail + senha)
+ *   e pelas regras de segurança da tabela (cada conta só vê os próprios dados).
+ */
+(function (raiz) {
+  'use strict';
+
+  const CHAVE = 'poker-financas-trava';
+  const ITERACOES = 210000;
+  let config = ler();          // { sal, hash, iteracoes, minutos }
+  let saiuEm = null;
+  let aoDestravar = () => {};
+
+  function ler() {
+    try { return JSON.parse(raiz.localStorage.getItem(CHAVE)) || null; } catch (e) { return null; }
+  }
+
+  // Esconde o app antes de desenhar qualquer valor na tela
+  if (config && config.hash) document.documentElement.classList.add('travado');
+
+  const disponivel = () => !!(raiz.crypto && raiz.crypto.subtle);
+  const ligada = () => !!(config && config.hash);
+
+  const paraB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const deB64 = (txt) => Uint8Array.from(atob(txt), (c) => c.charCodeAt(0));
+
+  async function derivar(senha, sal, iteracoes) {
+    const chave = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: sal, iterations: iteracoes }, chave, 256);
+    return paraB64(bits);
+  }
+
+  // Comparação em tempo constante (não revela quantos caracteres batem)
+  function iguais(a, b) {
+    if (a.length !== b.length) return false;
+    let dif = 0;
+    for (let i = 0; i < a.length; i++) dif |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return dif === 0;
+  }
+
+  async function conferir(senha) {
+    if (!ligada()) return true;
+    const h = await derivar(senha, deB64(config.sal), config.iteracoes);
+    return iguais(h, config.hash);
+  }
+
+  async function definir(senha, minutos = 1) {
+    if (!disponivel()) throw new Error('A senha só funciona no app publicado (link do GitHub Pages).');
+    if (String(senha).length < 4) throw new Error('Use pelo menos 4 caracteres.');
+    const sal = crypto.getRandomValues(new Uint8Array(16));
+    config = { sal: paraB64(sal), hash: await derivar(senha, sal, ITERACOES), iteracoes: ITERACOES, minutos };
+    raiz.localStorage.setItem(CHAVE, JSON.stringify(config));
+  }
+
+  function mudarTempo(minutos) {
+    if (!ligada()) return;
+    config.minutos = minutos;
+    raiz.localStorage.setItem(CHAVE, JSON.stringify(config));
+  }
+
+  async function remover(senhaAtual) {
+    if (!(await conferir(senhaAtual))) throw new Error('Senha atual incorreta.');
+    config = null;
+    raiz.localStorage.removeItem(CHAVE);
+  }
+
+  /* ---------- tela de bloqueio ---------- */
+
+  function travar() {
+    if (!ligada()) return;
+    document.documentElement.classList.add('travado');
+    const tela = document.getElementById('tela-trava');
+    tela.hidden = false;
+    document.getElementById('trava-erro').textContent = '';
+    const campo = document.getElementById('trava-senha');
+    campo.value = '';
+    setTimeout(() => campo.focus(), 50);
+  }
+
+  function destravar() {
+    document.documentElement.classList.remove('travado');
+    document.getElementById('tela-trava').hidden = true;
+    aoDestravar();
+  }
+
+  async function tentar(e) {
+    e.preventDefault();
+    const campo = document.getElementById('trava-senha');
+    const botao = document.getElementById('trava-entrar');
+    botao.disabled = true;
+    try {
+      if (await conferir(campo.value)) destravar();
+      else {
+        document.getElementById('trava-erro').textContent = 'Senha incorreta.';
+        campo.select();
+      }
+    } finally {
+      botao.disabled = false;
+    }
+  }
+
+  function iniciar(opcoes = {}) {
+    aoDestravar = opcoes.aoDestravar || aoDestravar;
+    document.getElementById('trava-form').addEventListener('submit', tentar);
+    document.getElementById('trava-esqueci').addEventListener('click', () => {
+      document.getElementById('trava-ajuda').hidden = false;
+    });
+    document.getElementById('trava-apagar').addEventListener('click', () => {
+      if (!confirm('Apagar os dados e a senha DESTE aparelho? Se a nuvem estiver conectada, depois é só entrar de novo em Ajustes que tudo volta.')) return;
+      Object.keys(raiz.localStorage).filter((k) => k.startsWith('poker-financas')).forEach((k) => raiz.localStorage.removeItem(k));
+      raiz.location.reload();
+    });
+    // Trava ao voltar para o app depois do tempo escolhido
+    document.addEventListener('visibilitychange', () => {
+      if (!ligada()) return;
+      if (document.visibilityState === 'hidden') {
+        saiuEm = Date.now();
+        if ((config.minutos || 0) === 0) travar();
+      } else if (saiuEm && Date.now() - saiuEm >= (config.minutos || 0) * 60000) {
+        travar();
+      }
+    });
+    if (ligada()) travar();
+  }
+
+  raiz.Trava = { iniciar, definir, remover, conferir, travar, mudarTempo, ligada, disponivel, minutos: () => (config && config.minutos) || 0 };
 })(window);
 
 </script>
@@ -2061,10 +2244,71 @@ input.erro { border-color: var(--perigo); }
      ========================================================================== */
 
   function renderAjustes() {
+    renderSenha();
     renderNuvem();
     const f = $('#form-config');
     for (const [k, v] of Object.entries(estado.config)) if (f.elements[k]) f.elements[k].value = paraCampo(v);
     previaConfig();
+  }
+
+  /* ---------- senha do app ---------- */
+
+  function renderSenha() {
+    const T = window.Trava;
+    const el = $('#cartao-senha');
+    $('#btn-travar').hidden = !T.ligada();
+    if (!T.disponivel()) {
+      el.innerHTML = '<h2>🔒 Senha do app</h2><p class="dica">A senha funciona no app publicado (link do GitHub Pages).</p>';
+      return;
+    }
+    const tempos = [[0, 'Na hora'], [1, '1 minuto'], [5, '5 minutos'], [15, '15 minutos']];
+    if (!T.ligada()) {
+      el.innerHTML = `
+        <h2>🔒 Senha do app</h2>
+        <p class="dica">Pede uma senha para abrir o app neste aparelho. Ele trava sozinho quando você sai dele.</p>
+        <label>Nova senha<input type="password" id="s-nova" autocomplete="new-password"></label>
+        <label>Repita a senha<input type="password" id="s-repete" autocomplete="new-password"></label>
+        <p class="msg-erro" id="s-erro"></p>
+        <button class="btn btn-primario" type="button" id="s-ligar">Ligar senha</button>`;
+      return;
+    }
+    el.innerHTML = `
+      <h2>🔒 Senha do app: ligada</h2>
+      <label>Travar quando sair do app depois de
+        <select id="s-tempo">${tempos.map(([v, t]) => `<option value="${v}" ${v === T.minutos() ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      </label>
+      <label>Senha atual (para trocar ou desligar)<input type="password" id="s-atual" autocomplete="current-password"></label>
+      <label>Nova senha (deixe vazio para só desligar)<input type="password" id="s-nova" autocomplete="new-password"></label>
+      <p class="msg-erro" id="s-erro"></p>
+      <div class="linha-campos">
+        <button class="btn btn-primario" type="button" id="s-trocar">Trocar senha</button>
+        <button class="btn btn-perigo" type="button" id="s-desligar">Desligar senha</button>
+      </div>`;
+  }
+
+  async function acaoSenha(id) {
+    const T = window.Trava;
+    const erro = (m) => { $('#s-erro').textContent = m; };
+    try {
+      if (id === 's-ligar') {
+        const nova = $('#s-nova').value, rep = $('#s-repete').value;
+        if (nova !== rep) return erro('As senhas não são iguais.');
+        await T.definir(nova, 1);
+        toast('✓ Senha ligada. O app vai pedir a senha ao abrir.');
+      }
+      if (id === 's-trocar') {
+        if (!(await T.conferir($('#s-atual').value))) return erro('Senha atual incorreta.');
+        await T.definir($('#s-nova').value, T.minutos());
+        toast('✓ Senha trocada');
+      }
+      if (id === 's-desligar') {
+        await T.remover($('#s-atual').value);
+        toast('Senha desligada');
+      }
+      renderSenha();
+    } catch (e) {
+      erro(e.message);
+    }
   }
 
   /* ---------- sincronização na nuvem (Supabase) ---------- */
@@ -2085,8 +2329,8 @@ input.erro { border-color: var(--perigo); }
     }
     if (!N.logado()) {
       el.innerHTML = `
-        <h2>☁ Entrar na sua conta</h2>
-        <p class="dica">Projeto: ${esc(info.url)}</p>
+        <h2>☁ Sincronizar PC e celular</h2>
+        <p class="dica">Entre com sua conta para ter os mesmos dados em todos os aparelhos. Sem internet, tudo continua salvo aqui e sobe depois.</p>
         <label>E-mail<input id="n-email" type="email" autocomplete="username" inputmode="email"></label>
         <label>Senha<input id="n-senha" type="password" autocomplete="current-password"></label>
         <p class="msg-erro" id="n-erro"></p>
@@ -2094,7 +2338,7 @@ input.erro { border-color: var(--perigo); }
           <button class="btn btn-primario" type="button" id="n-entrar">Entrar</button>
           <button class="btn" type="button" id="n-criar">Criar conta</button>
         </div>
-        <button class="link" type="button" id="n-desconectar">Trocar de projeto</button>`;
+        <p class="dica">Primeira vez? Toque em “Criar conta” (só no primeiro aparelho). Nos outros, use “Entrar” com o mesmo e-mail e senha.</p>`;
       return;
     }
     el.innerHTML = `
@@ -2282,6 +2526,14 @@ input.erro { border-color: var(--perigo); }
     $('#p-ano').addEventListener('change', renderPoker);
 
     // Ajustes
+    $('#cartao-senha').addEventListener('click', (e) => {
+      const b = e.target.closest('button[id^="s-"]');
+      if (b) acaoSenha(b.id);
+    });
+    $('#cartao-senha').addEventListener('change', (e) => {
+      if (e.target.id === 's-tempo') { window.Trava.mudarTempo(Number(e.target.value)); toast('✓ Tempo de trava salvo'); }
+    });
+    $('#btn-travar').addEventListener('click', () => window.Trava.travar());
     $('#cartao-nuvem').addEventListener('click', (e) => {
       const b = e.target.closest('button[id^="n-"]');
       if (b) acaoNuvem(b.id);
@@ -2320,6 +2572,8 @@ input.erro { border-color: var(--perigo); }
 
   ligarEventos();
   renderTudo();
+  $('#btn-travar').hidden = !window.Trava.ligada();
+  window.Trava.iniciar({ aoDestravar: renderTudo });
 
   // Sincronização opcional com a nuvem
   window.Nuvem.iniciar({

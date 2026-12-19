@@ -4,7 +4,7 @@
  * As chamadas ao Supabase NUNCA passam pelo cache.
  * Ao mudar qualquer arquivo do app, aumente a VERSAO para os aparelhos baixarem a nova.
  */
-const VERSAO = 'financas-2027-v1';
+const VERSAO = 'financas-2027-v3';
 const ARQUIVOS = ['./', 'index.html', 'manifest.json', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', (e) => {
