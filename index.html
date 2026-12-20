@@ -79,7 +79,7 @@ button { cursor: pointer; }
 /* ---------- Navegação ---------- */
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   height: calc(var(--nav-altura) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--cartao); border-top: 1px solid var(--borda);
@@ -371,6 +371,42 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
 #trava-ajuda { display: grid; gap: .6rem; }
 #trava-ajuda[hidden] { display: none; }
 
+/* ---------- Relatórios ---------- */
+.r-botoes { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; align-self: end; }
+.r-titulo { color: var(--suave); margin: -.5rem 0 1rem; font-size: .95rem; }
+.r-linhas { display: grid; gap: .1rem; }
+.r-linha { display: flex; justify-content: space-between; gap: .75rem; padding: .45rem 0; border-bottom: 1px solid var(--borda); font-size: .95rem; }
+.r-linha:last-child { border-bottom: 0; }
+.r-linha span { color: var(--suave); }
+.r-linha b { font-variant-numeric: tabular-nums; text-align: right; }
+.r-linha.forte span, .r-linha.forte b { color: var(--texto); font-weight: 800; }
+.tabela-rolagem { overflow-x: auto; margin: 0 -.25rem; }
+.tabela { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+.tabela th, .tabela td { padding: .5rem .45rem; text-align: right; border-bottom: 1px solid var(--borda); white-space: nowrap; }
+.tabela th:first-child, .tabela td:first-child { text-align: left; }
+.tabela th { color: var(--suave); font-weight: 600; font-size: .8rem; }
+.tabela tfoot td { font-weight: 800; border-bottom: 0; }
+
+/* Impressão / salvar em PDF: só o relatório, fundo branco */
+@media print {
+  @page { margin: 14mm; }
+  :root { --texto: #111; --suave: #555; --borda: #ddd; --cartao: #fff; --cartao-2: #f4f4f4; --fundo: #fff; }
+  body { background: #fff !important; color: #111 !important; padding: 0 !important; }
+  .topo, .nav, .sem-impressao, .toast, .fundo, .tela-trava { display: none !important; }
+  main { padding: 0; max-width: none; }
+  .tela { display: none !important; }
+  #tela-relatorios { display: block !important; animation: none; }
+  .cartao { background: #fff !important; border: 1px solid #ccc !important; break-inside: avoid; }
+  .cartao h2, .r-linha b, .tabela td, h1 { color: #111 !important; }
+  .r-linha span, .tabela th, .r-titulo, .dica { color: #555 !important; }
+  .pos { color: #0a7a3d !important; } .neg { color: #b42318 !important; }
+  .barra { border-color: #ccc; background: #eee; }
+  .tabela-rolagem { overflow: visible; }
+  .tabela { font-size: 9pt; }
+  .tabela th, .tabela td { padding: .3rem .25rem; }
+  .cartao:has(.tabela) { break-inside: auto; }
+}
+
 </style>
 </head>
 <body>
@@ -398,6 +434,7 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
     <button data-tela="financas" class="ativo nav-financas"><span aria-hidden="true">◉</span>Finanças</button>
     <button data-tela="poker" class="nav-poker"><span aria-hidden="true">♣</span>Poker</button>
     <button data-tela="historico"><span aria-hidden="true">☰</span>Histórico</button>
+    <button data-tela="relatorios"><span aria-hidden="true">▤</span>Relatórios</button>
     <button data-tela="ajustes"><span aria-hidden="true">⚙</span>Ajustes</button>
   </nav>
 
@@ -537,6 +574,26 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
       </div>
       <p class="resumo-filtro" id="resumo-filtro"></p>
       <ul class="lista lista-grande" id="historico"></ul>
+    </section>
+
+    <!-- ===== Tela: Relatórios ===== -->
+    <section id="tela-relatorios" class="tela">
+      <h1>Relatórios</h1>
+      <div class="filtros sem-impressao">
+        <div class="chips" id="r-tipo" role="group" aria-label="Tipo de relatório">
+          <button data-v="mes" class="ativo">Mês</button>
+          <button data-v="ano">Ano</button>
+        </div>
+        <div class="linha-campos">
+          <label id="r-campo-mes">Mês<input type="month" id="r-mes"></label>
+          <label id="r-campo-ano" class="oculto">Ano<select id="r-ano"></select></label>
+          <div class="r-botoes">
+            <button class="btn btn-pequeno" type="button" id="r-csv">⬇ Planilha</button>
+            <button class="btn btn-pequeno" type="button" id="r-pdf">🖨 PDF</button>
+          </div>
+        </div>
+      </div>
+      <div id="relatorio"></div>
     </section>
 
     <!-- ===== Tela: Ajustes ===== -->
@@ -1019,12 +1076,17 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
    * Transferência entre Contas e Reserva não é renda nem gasto.
    */
   function resumoMes(movimentos, anoMes) {
+    return resumoPeriodo(movimentos, `${anoMes}-01`, `${anoMes}-31`);
+  }
+
+  // Mesmo resumo, para qualquer período (datas AAAA-MM-DD, inclusivas)
+  function resumoPeriodo(movimentos, de, ate) {
     let entradas = 0, saidas = 0, poker = 0, diarias = 0;
     const gastos = {};
     const origens = {};
     const somar = (obj, k, v) => { obj[k] = centavos((obj[k] || 0) + v); };
     for (const m of movimentos) {
-      if (!m.data.startsWith(anoMes)) continue;
+      if (m.data < de || m.data > ate) continue;
       const ex = m.extra || {};
       if (m.tipo === 'sessao') { poker += m.valor; continue; }
       if (m.caixa === 'banca') continue;
@@ -1057,6 +1119,103 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
       const r = resumoMes(movimentos, `${ano}-${String(i + 1).padStart(2, '0')}`);
       return { mes: i + 1, entradas: r.entradas, saidas: r.saidas, lucroPoker: r.lucroPoker };
     });
+  }
+
+  /* ---------- relatórios ---------- */
+
+  // Último dia do mês ('AAAA-MM' -> 'AAAA-MM-DD')
+  function fimDoMes(anoMes) {
+    const [a, m] = anoMes.split('-').map(Number);
+    return `${anoMes}-${String(new Date(a, m, 0).getDate()).padStart(2, '0')}`;
+  }
+
+  /*
+   * Relatório completo de um período: finanças (Contas + Reserva), diárias, poker e patrimônio.
+   * de/ate: 'AAAA-MM-DD' (inclusivos).
+   */
+  function relatorio(movimentos, de, ate) {
+    const doPeriodo = movimentos.filter((m) => m.data >= de && m.data <= ate);
+    const fin = resumoPeriodo(movimentos, de, ate);
+
+    // Diárias: dias trabalhados, bruto, Uber e líquido
+    const ds = doPeriodo.filter((m) => m.tipo === 'diaria');
+    const diasTrabalhados = new Set(ds.map((m) => m.data)).size;
+    const diarias = {
+      quantidade: ds.length,
+      dias: diasTrabalhados,
+      bruto: centavos(ds.reduce((t, m) => t + ((m.extra && m.extra.bruto) || 0), 0)),
+      uber: centavos(ds.reduce((t, m) => t + ((m.extra && m.extra.uber) || 0), 0)),
+      liquido: centavos(ds.reduce((t, m) => t + m.valor, 0)),
+    };
+
+    // Poker: estatísticas das sessões, melhor e pior sessão, salário tirado da banca
+    const sessoes = doPeriodo.filter((m) => m.tipo === 'sessao');
+    const ordenadas = [...sessoes].sort((x, y) => y.valor - x.valor);
+    const salarioPoker = centavos(doPeriodo
+      .filter((m) => m.tipo === 'transferencia' && m.caixa === 'banca' && m.valor < 0)
+      .reduce((t, m) => t - m.valor, 0));
+    const poker = {
+      ...estatisticasPoker(sessoes),
+      melhor: ordenadas[0] || null,
+      pior: ordenadas.length ? ordenadas[ordenadas.length - 1] : null,
+      sessoesPositivas: sessoes.filter((m) => m.valor > 0).length,
+      saquesDaBanca: salarioPoker,
+    };
+
+    const inicio = saldos(movimentos.filter((m) => m.data < de));
+    const fim = saldos(movimentos.filter((m) => m.data <= ate));
+    const total = (x) => centavos(x.banca + x.contas + x.reserva);
+
+    return {
+      de, ate,
+      financas: { ...fin, taxaPoupanca: fin.entradas > 0 ? fin.saldo / fin.entradas : 0 },
+      diarias,
+      poker,
+      patrimonio: {
+        inicio, fim,
+        totalInicio: total(inicio),
+        totalFim: total(fim),
+        variacao: centavos(total(fim) - total(inicio)),
+      },
+      movimentos: ordenarRecentes(doPeriodo),
+    };
+  }
+
+  // Tabela do ano, mês a mês
+  function relatorioAno(movimentos, ano) {
+    return Array.from({ length: 12 }, (_, i) => {
+      const anoMes = `${ano}-${String(i + 1).padStart(2, '0')}`;
+      const r = resumoMes(movimentos, anoMes);
+      const fim = saldos(movimentos.filter((m) => m.data <= fimDoMes(anoMes)));
+      return {
+        mes: i + 1, entradas: r.entradas, saidas: r.saidas, sobra: r.saldo, lucroPoker: r.lucroPoker,
+        patrimonio: centavos(fim.banca + fim.contas + fim.reserva),
+      };
+    });
+  }
+
+  // Planilha (CSV) no formato que o Excel em português abre direto: ";" e vírgula decimal
+  function csvMovimentos(movimentos) {
+    const celula = (v) => {
+      const t = String(v ?? '');
+      return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    const num = (v) => (Number(v) || 0).toFixed(2).replace('.', ',');
+    const linhas = [['Data', 'Tipo', 'Caixa', 'Categoria', 'Valor (R$)', 'Nota', 'Forçada', 'Torneios', 'Buy-ins (R$)', 'Retorno (R$)']];
+    for (const m of [...movimentos].sort((a, b) => a.data.localeCompare(b.data) || a.criadoEm - b.criadoEm)) {
+      const ex = m.extra || {};
+      let cat = '';
+      if (m.tipo === 'saida') cat = CATEGORIAS_SAIDA[ex.categoria] || ex.categoria || '';
+      else if (m.tipo === 'outra_entrada' || m.tipo === 'poker') cat = (CATEGORIAS_ENTRADA[ex.categoria] || {}).nome || '';
+      else if (m.tipo === 'transferencia') cat = `${NOMES_CAIXA[ex.de]} → ${NOMES_CAIXA[ex.para]}`;
+      else if (m.tipo === 'diaria') cat = `Bruto ${num(ex.bruto)} − Uber ${num(ex.uber)}`;
+      linhas.push([
+        m.data.split('-').reverse().join('/'), NOMES_TIPO[m.tipo], NOMES_CAIXA[m.caixa], cat, num(m.valor), m.nota || '',
+        m.forcado ? 'sim' : '', m.tipo === 'sessao' ? ex.torneios : '', m.tipo === 'sessao' ? num(ex.buyins) : '',
+        m.tipo === 'sessao' ? num(ex.retorno) : '',
+      ]);
+    }
+    return '\ufeff' + linhas.map((l) => l.map(celula).join(';')).join('\r\n');
   }
 
   /* ---------- sincronização entre aparelhos ---------- */
@@ -1113,7 +1272,7 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
 
   const Regras = {
     CAIXAS, NOMES_CAIXA, NOMES_TIPO, CONFIG_PADRAO, CATEGORIAS_ENTRADA, CATEGORIAS_SAIDA,
-    resumoMes, fluxoPorMes,
+    resumoMes, resumoPeriodo, fluxoPorMes, relatorio, relatorioAno, csvMovimentos, fimDoMes,
     centavos, lerValor, saldos, bancaAlvoReais, reservaAlvoReais, estatisticasPoker, resumo,
     validarSaida, validarTransferencia, validarSessao, validarDiaria,
     criarDiaria, criarEntrada, criarSaida, criarTransferencia, criarSessao, desfazerUltimo, mesclar, mesmoConteudo,
@@ -2240,6 +2399,143 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
   }
 
   /* ==========================================================================
+     RELATÓRIOS
+     ========================================================================== */
+
+  const rel = { tipo: 'mes', mes: hoje().slice(0, 7), ano: Number(hoje().slice(0, 4)) };
+
+  function linha(rotulo, valor, cls = '', forte = false) {
+    return `<div class="r-linha ${forte ? 'forte' : ''}"><span>${esc(rotulo)}</span><b class="${cls}">${valor}</b></div>`;
+  }
+  const sinal = (v) => (v >= 0 ? 'pos' : 'neg');
+
+  function periodoRelatorio() {
+    if (rel.tipo === 'ano') return { de: `${rel.ano}-01-01`, ate: `${rel.ano}-12-31`, nome: `Ano de ${rel.ano}` };
+    return { de: `${rel.mes}-01`, ate: R.fimDoMes(rel.mes), nome: nomeMes(rel.mes) };
+  }
+
+  function renderRelatorios() {
+    $('#r-mes').value = rel.mes;
+    const anos = new Set([2027, Number(hoje().slice(0, 4)), rel.ano]);
+    estado.movimentos.forEach((m) => anos.add(Number(m.data.slice(0, 4))));
+    $('#r-ano').innerHTML = [...anos].sort().map((a) => `<option ${a === rel.ano ? 'selected' : ''}>${a}</option>`).join('');
+    $('#r-campo-mes').classList.toggle('oculto', rel.tipo !== 'mes');
+    $('#r-campo-ano').classList.toggle('oculto', rel.tipo !== 'ano');
+
+    const p = periodoRelatorio();
+    const r = R.relatorio(estado.movimentos, p.de, p.ate);
+    const f = r.financas, d = r.diarias, k = r.poker, pt = r.patrimonio;
+    const meta = estado.config.metaMensal * (rel.tipo === 'ano' ? 12 : 1);
+
+    const origens = Object.entries(f.origens).map(([cat, v]) => {
+      const nome = cat === 'diaria' ? 'Diárias' : cat === 'salario_poker' ? 'Salário do poker' : ((R.CATEGORIAS_ENTRADA[cat] || {}).nome || cat);
+      return { nome, v };
+    }).sort((a, b) => b.v - a.v);
+
+    let html = `<p class="r-titulo">${esc(p.nome)} · ${dataBR(p.de)} a ${dataBR(p.ate)} · ${r.movimentos.length} movimentações</p>`;
+
+    if (!r.movimentos.length) {
+      $('#relatorio').innerHTML = html + '<article class="cartao"><p class="vazio">Nenhuma movimentação neste período.</p></article>';
+      return;
+    }
+
+    html += `
+      <article class="cartao">
+        <h2>💙 Finanças (Contas + Reserva)</h2>
+        <div class="r-linhas">
+          ${linha('Entrou', R.moeda(f.entradas), 'pos')}
+          ${linha('Saiu', R.moeda(f.saidas), 'neg')}
+          ${linha('Sobrou', R.moeda(f.saldo), sinal(f.saldo), true)}
+          ${linha('Quanto da renda sobrou', f.entradas ? R.percentual(f.taxaPoupanca) : '—', sinal(f.taxaPoupanca))}
+          ${linha(`Meta de renda (${rel.tipo === 'ano' ? '12 meses' : 'mês'})`, `${R.moeda(f.entradas)} de ${R.moeda(meta)} (${R.percentual(meta ? f.entradas / meta : 0, 0)})`)}
+        </div>
+      </article>
+
+      <div class="grade-2">
+        <article class="cartao">
+          <h2>De onde veio o dinheiro</h2>
+          <div class="r-linhas">${origens.length ? origens.map((o) => linha(o.nome, R.moeda(o.v))).join('') : '<p class="dica">Sem entradas.</p>'}</div>
+        </article>
+        <article class="cartao">
+          <h2>Para onde foi</h2>
+          <div class="r-linhas">${f.gastos.length ? f.gastos.map((g) => linha(g.nome.split(' (')[0], `${R.moeda(g.valor)} <small class="dica">${R.percentual(g.valor / f.saidas, 0)}</small>`)).join('') : '<p class="dica">Sem saídas.</p>'}</div>
+        </article>
+      </div>
+
+      <article class="cartao">
+        <h2>Diárias</h2>
+        <div class="r-linhas">
+          ${linha('Dias trabalhados', R.numero(d.dias, 0))}
+          ${linha('Bruto', R.moeda(d.bruto))}
+          ${linha('Uber', '− ' + R.moeda(d.uber), 'neg')}
+          ${linha('Líquido', R.moeda(d.liquido), 'pos', true)}
+          ${linha('Média líquida por dia', d.dias ? R.moeda(d.liquido / d.dias) : '—')}
+        </div>
+      </article>
+
+      <article class="cartao">
+        <h2>♣ Poker (Banca)</h2>
+        <div class="r-linhas">
+          ${linha('Sessões', `${R.numero(k.sessoes, 0)} (${R.numero(k.sessoesPositivas, 0)} no lucro)`)}
+          ${linha('Torneios', R.numero(k.torneios, 0))}
+          ${linha('ABI real', R.moeda(k.abiReal))}
+          ${linha('Investido em buy-ins', R.moeda(k.buyins))}
+          ${linha('Retorno', R.moeda(k.retorno))}
+          ${linha('Lucro', R.moeda(k.lucro), sinal(k.lucro), true)}
+          ${linha('ROI', k.buyins ? R.percentual(k.roi) : '—', sinal(k.roi))}
+          ${k.melhor ? linha(`Melhor sessão (${dataBR(k.melhor.data)})`, R.moeda(k.melhor.valor), sinal(k.melhor.valor)) : ''}
+          ${k.pior && k.sessoes > 1 ? linha(`Pior sessão (${dataBR(k.pior.data)})`, R.moeda(k.pior.valor), sinal(k.pior.valor)) : ''}
+          ${linha('Tirado da banca (salário/reserva)', R.moeda(k.saquesDaBanca))}
+        </div>
+      </article>
+
+      <article class="cartao">
+        <h2>Patrimônio</h2>
+        <div class="tabela-rolagem"><table class="tabela">
+          <thead><tr><th></th><th>Início</th><th>Fim</th></tr></thead>
+          <tbody>
+            ${R.CAIXAS.map((c) => `<tr><td><span class="selo caixa c-${c}">${R.NOMES_CAIXA[c]}</span></td><td>${R.moeda(pt.inicio[c])}</td><td>${R.moeda(pt.fim[c])}</td></tr>`).join('')}
+          </tbody>
+          <tfoot><tr><td>Total</td><td>${R.moeda(pt.totalInicio)}</td><td>${R.moeda(pt.totalFim)}</td></tr></tfoot>
+        </table></div>
+        <div class="r-linhas" style="margin-top:.5rem">${linha('Variação no período', (pt.variacao >= 0 ? '+ ' : '− ') + R.moeda(Math.abs(pt.variacao)), sinal(pt.variacao), true)}</div>
+      </article>`;
+
+    if (rel.tipo === 'ano') {
+      const meses = R.relatorioAno(estado.movimentos, rel.ano);
+      const soma = (k2) => meses.reduce((t, m) => t + m[k2], 0);
+      html += `
+        <article class="cartao">
+          <h2>Mês a mês</h2>
+          <div class="tabela-rolagem"><table class="tabela">
+            <thead><tr><th>Mês</th><th>Entrou</th><th>Saiu</th><th>Sobrou</th><th>Poker</th><th>Patrimônio</th></tr></thead>
+            <tbody>${meses.map((m) => `<tr><td>${G.MESES[m.mes - 1]}</td><td>${R.moeda(m.entradas)}</td><td>${R.moeda(m.saidas)}</td>
+              <td class="${sinal(m.sobra)}">${R.moeda(m.sobra)}</td><td class="${sinal(m.lucroPoker)}">${R.moeda(m.lucroPoker)}</td><td>${R.moeda(m.patrimonio)}</td></tr>`).join('')}</tbody>
+            <tfoot><tr><td>Total</td><td>${R.moeda(soma('entradas'))}</td><td>${R.moeda(soma('saidas'))}</td>
+              <td class="${sinal(soma('sobra'))}">${R.moeda(soma('sobra'))}</td><td class="${sinal(soma('lucroPoker'))}">${R.moeda(soma('lucroPoker'))}</td><td></td></tr></tfoot>
+          </table></div>
+        </article>`;
+    }
+    $('#relatorio').innerHTML = html;
+  }
+
+  function baixarCsv() {
+    const p = periodoRelatorio();
+    const r = R.relatorio(estado.movimentos, p.de, p.ate);
+    if (!r.movimentos.length) return toast('Não há movimentações neste período.');
+    const blob = new Blob([R.csvMovimentos(r.movimentos)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `financas-${rel.tipo === 'ano' ? rel.ano : rel.mes}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('✓ Planilha baixada (abre no Excel ou Google Planilhas)');
+  }
+
+  /* ==========================================================================
      AJUSTES
      ========================================================================== */
 
@@ -2436,6 +2732,7 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
     if (telaAtual === 'financas') renderFinancas();
     if (telaAtual === 'poker') renderPoker();
     if (telaAtual === 'historico') renderHistorico();
+    if (telaAtual === 'relatorios') renderRelatorios();
     if (telaAtual === 'ajustes') renderAjustes();
   }
 
@@ -2524,6 +2821,17 @@ html.travado .topo, html.travado .nav, html.travado main, html.travado .fundo, h
     $('#g-ano').addEventListener('change', renderFinancas);
     $('#g-mes').addEventListener('change', renderFinancas);
     $('#p-ano').addEventListener('change', renderPoker);
+
+    // Relatórios
+    $$('#r-tipo button').forEach((b) => b.addEventListener('click', () => {
+      rel.tipo = b.dataset.v;
+      $$('#r-tipo button').forEach((x) => x.classList.toggle('ativo', x === b));
+      renderRelatorios();
+    }));
+    $('#r-mes').addEventListener('change', (e) => { if (e.target.value) { rel.mes = e.target.value; renderRelatorios(); } });
+    $('#r-ano').addEventListener('change', (e) => { rel.ano = Number(e.target.value); renderRelatorios(); });
+    $('#r-csv').addEventListener('click', baixarCsv);
+    $('#r-pdf').addEventListener('click', () => window.print());
 
     // Ajustes
     $('#cartao-senha').addEventListener('click', (e) => {
