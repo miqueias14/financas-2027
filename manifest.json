@@ -1,13 +1,13 @@
 {
   "name": "Finanças 2027",
   "short_name": "Finanças",
-  "description": "Finanças pessoais e banca de poker, no PC e no celular.",
+  "description": "Finanças pessoais, no PC e no celular.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0d1117",
-  "theme_color": "#0d1117",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "icons": [
     {
       "src": "icone-192.png",

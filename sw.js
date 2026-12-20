@@ -4,8 +4,8 @@
  * As chamadas ao Supabase NUNCA passam pelo cache.
  * Ao mudar qualquer arquivo do app, aumente a VERSAO para os aparelhos baixarem a nova.
  */
-const VERSAO = 'financas-2027-v4';
-const ARQUIVOS = ['./', 'index.html', 'manifest.json', 'icone-192.png', 'icone-512.png'];
+const VERSAO = 'financas-2027-v11';
+const ARQUIVOS = ['./', 'index.html', 'visual.css', 'movimento.js', "regras.js","dados.js","graficos.js","nuvem.js","trava.js","interface.js","planejamento.js","painel.js", 'manifest.json', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -14,7 +14,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((chaves) => Promise.all(chaves.filter((k) => k !== VERSAO).map((k) => caches.delete(k))))
+      .then((chaves) => Promise.all(chaves.filter((k) => k.startsWith('financas-2027-') && k !== VERSAO).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
